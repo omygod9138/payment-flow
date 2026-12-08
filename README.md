@@ -45,6 +45,16 @@ The ECPay stage vendor dashboard (`stagetest3` / `test1234`, from https://develo
 | Actions | Pay on ECPay, Query ECPay, Cancel, Simulate first/period success or failure. |
 | Callback log | Every callback with its outcome and raw body. |
 
+## Admin page (`/admin`)
+
+| Tab | What it shows |
+|---|---|
+| Subscribers | Every subscription: email, plan, status, access, charges made / planned, total paid, card last 4 digits, created, last charge, last reconciliation. **Query ECPay** per row. |
+| Transaction log | Every recorded charge, newest first: first, period, or found by reconciliation; result code and message, amount, gwsr, ECPay process date, simulated or not. |
+| Retries | Failed charges grouped into runs per subscription, with each attempt and the outcome: **Retrying** (past due, attempt n of 6), **Recovered** (a later charge succeeded), **Stopped by ECPay** (6 failures in a row), **Cancelled**, or **No retry** (the first charge failed, so ECPay starts no schedule). |
+
+Totals sit on top, every tab has search and a filter, and the page refreshes every 10 seconds. It reads `GET /api/admin`. Like `/api/state`, it has no login: it is for the stage POC only and shows customer emails to anyone with the URL.
+
 ## GitHub Pages demo (static, stage only)
 
 `static/` holds a browser-only version of the demo. `.github/workflows/pages.yml` builds it and deploys it to GitHub Pages on each push to `main`.
@@ -89,6 +99,8 @@ npm run worker:deploy   # deploys ecpay-poc to <your-subdomain>.workers.dev
 | POST | `/ecpay/period` | `PeriodReturnURL`: second charge onward. Replies `1|OK`. |
 | POST | `/ecpay/result` | `OrderResultURL`: browser return. Display only, never grants access. |
 | GET | `/api/state` | Plans, subscriptions, charges, callback log |
+| GET | `/admin` | Admin page: subscribers, transaction log, retries |
+| GET | `/api/admin` | Summary totals, subscribers, all charges, failed charges grouped into retry runs |
 | POST | `/api/subscriptions` | `{ planId, email }` → pending subscription |
 | POST | `/api/subscriptions/:tradeNo/reconcile` | Query ECPay and sync. Never charges. |
 | POST | `/api/subscriptions/:tradeNo/cancel` | `CreditCardPeriodAction` `Action=Cancel`. Permanent. |

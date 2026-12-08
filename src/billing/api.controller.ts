@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { type AppDeps, createSubscription, simulatedCallback, stateView } from '../app-core.js';
+import { adminView, type AppDeps, createSubscription, simulatedCallback, stateView } from '../app-core.js';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { EcpayClient } from '../ecpay/ecpay.client.js';
 import { BillingService } from './billing.service.js';
@@ -22,6 +22,11 @@ export class ApiController {
   @Get('state')
   state() {
     return stateView(this.deps);
+  }
+
+  @Get('admin')
+  admin() {
+    return adminView(this.deps);
   }
 
   @Post('subscriptions')

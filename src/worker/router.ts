@@ -4,6 +4,7 @@
  * Node tests run it directly with an in-memory store.
  */
 import {
+  adminView,
   type AppDeps,
   asStrings,
   createSubscription,
@@ -14,6 +15,7 @@ import {
 } from '../app-core.js';
 import { errorBody, HttpError, notFound } from '../http-error.js';
 import { checkoutPage } from '../web/checkout-page.js';
+import { ADMIN_PAGE } from '../web/admin-page.js';
 import { DEMO_PAGE } from '../web/demo-page.js';
 
 const json = (data: unknown, status = 200) =>
@@ -62,6 +64,7 @@ async function route(req: Request, deps: AppDeps): Promise<Response> {
   let match: RegExpMatchArray | null;
 
   if (method === 'GET' && path === '/') return html(DEMO_PAGE);
+  if (method === 'GET' && path === '/admin') return html(ADMIN_PAGE, { 'Cache-Control': 'no-store' });
   if (method === 'GET' && (match = m(/^\/checkout\/([A-Za-z0-9]{1,20})$/))) {
     const { action, fields } = deps.billing.checkoutForm(match[1]);
     return html(checkoutPage(action, fields), { 'Cache-Control': 'no-store' });
@@ -77,6 +80,7 @@ async function route(req: Request, deps: AppDeps): Promise<Response> {
   }
 
   if (method === 'GET' && path === '/api/state') return json(stateView(deps));
+  if (method === 'GET' && path === '/api/admin') return json(adminView(deps));
   if (method === 'POST' && path === '/api/subscriptions') {
     return json(createSubscription(deps, await jsonBody(req)), 201);
   }
