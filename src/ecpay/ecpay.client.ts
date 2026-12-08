@@ -1,6 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { APP_CONFIG, type AppConfig } from '../config.js';
+import type { AppConfig } from '../config.js';
 import type { Plan } from '../plans.js';
 import { checkMacValue, isValidMac } from './check-mac-value.js';
 
@@ -47,9 +46,9 @@ export interface PeriodInfo {
   execLog: Array<{ rtnCode: string; amount: number; gwsr: string; processDate: string; tradeNo?: string }>;
 }
 
-@Injectable()
+/** Plain class (no NestJS decorators) so the Worker can use it too. */
 export class EcpayClient {
-  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
+  constructor(private readonly config: AppConfig) {}
 
   sign(params: Record<string, string>): string {
     return checkMacValue(params, this.config.hashKey, this.config.hashIV);

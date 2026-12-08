@@ -9,6 +9,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../src/app.module.js';
 import { BillingService } from '../src/billing/billing.service.js';
 import { Store } from '../src/billing/store.js';
+import { filePersistence } from '../src/billing/store-file.js';
 import { loadConfig } from '../src/config.js';
 import { checkMacValue } from '../src/ecpay/check-mac-value.js';
 import { EcpayClient, parseEcpayResponse } from '../src/ecpay/ecpay.client.js';
@@ -220,7 +221,7 @@ function signedResponse(p: Record<string, string>) {
 test('production rejects SimulatePaid=1', () => {
   const config = loadConfig({ ECPAY_ENV: 'production', ECPAY_MERCHANT_ID: '3002607', ECPAY_HASH_KEY: KEY, ECPAY_HASH_IV: IV, DATA_FILE: join(mkdtempSync(join(tmpdir(), 'ecpay-prod-')), 'db.json') });
   assert.equal(config.devTools, false);
-  const store = new Store(config.dataFile);
+  const store = new Store(filePersistence(config.dataFile));
   const billing = new BillingService(config, store, new EcpayClient(config));
   const s = billing.createSubscription('monthly', 'a@b.co');
   const outcome = billing.handleFirstResult({ ...firstBody(s.tradeNo, '1', '299'), SimulatePaid: '1' });

@@ -1,0 +1,21 @@
+# Cloudflare Worker for the ECPay recurring billing POC (Workers Free plan, ECPay stage only).
+name = "ecpay-poc"
+main = "src/worker/index.ts"
+compatibility_date = "2026-12-01" # 2026-08-04 or later turns on nodejs_compat (node:crypto)
+workers_dev = true
+
+[vars]
+ECPAY_ENV = "stage" # stage uses ECPay's public test merchant 3002607. Never put real keys here.
+
+[[durable_objects.bindings]]
+name = "ECPAY_POC"
+class_name = "EcpayPocStore"
+
+# SQLite-backed Durable Objects are the only kind on the Free plan.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["EcpayPocStore"]
+
+# Daily reconciliation, 01:00 UTC = 09:00 Asia/Taipei. Query only, never charges.
+[triggers]
+crons = ["0 1 * * *"]

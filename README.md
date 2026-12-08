@@ -60,6 +60,25 @@ Build it locally with `npm run build:pages` (output in `site/`).
 
 `.github/workflows/ci.yml` runs the tests and the Pages build on each pull request and on `main`.
 
+## Cloudflare Worker (live backend, stage only)
+
+The same backend also runs on a Cloudflare Worker on the Workers **Free** plan: https://ecpay-poc.fjordbattle.workers.dev/
+
+- `src/worker/router.ts` serves the same routes as the NestJS server (table below), with the same shared logic (`src/app-core.ts`, `src/billing/`, `src/ecpay/`).
+- Data lives in one SQLite-backed Durable Object (`EcpayPocStore`). It handles one request at a time, so callbacks stay idempotent.
+- ECPay callbacks go to the Worker's own URL. `APP_URL` is optional: it defaults to the URL of the request.
+- A Cron Trigger runs reconciliation every day at 01:00 UTC (09:00 Asia/Taipei). It only queries ECPay.
+- `wrangler.toml` sets `ECPAY_ENV = "stage"`, so the Worker uses ECPay's public test merchant `3002607`. Never put real keys in `wrangler.toml`. For production keys, use `wrangler secret put` and a database with a unique index on the charge key.
+- Free plan limits that matter here: 100,000 requests a day, 10 ms CPU time per request, 5 Cron Triggers. Signing a request takes far less than 10 ms.
+- The Worker is public and has the Simulate buttons on. Anyone with the URL can create test subscriptions on the stage server.
+
+```bash
+npm run worker:dev      # local Worker on http://localhost:8787
+npm run worker:check    # bundle without deploying (CI runs this)
+npx wrangler login      # once, opens Cloudflare sign-in in the browser
+npm run worker:deploy   # deploys ecpay-poc to <your-subdomain>.workers.dev
+```
+
 ## Endpoints
 
 | Method | Path | Use |
@@ -116,7 +135,7 @@ The tests cover the signature (against ECPay's published example), plan rules, t
 
 ## POC limits
 
-- Storage is a JSON file (`data/db.json`). Use a database with a unique index on the charge key in production.
+- Storage is a JSON file (`data/db.json`) on NestJS and one JSON row in a Durable Object on the Worker. Use a database with a unique index on the charge key in production.
 - No customer accounts or login. Access is a status flag only.
 - No e-invoice. No plan change (that needs card binding, 綁定信用卡).
 - `ReAuth` (retry a failed charge) is not wired. ECPay says it cannot be tested on stage.
