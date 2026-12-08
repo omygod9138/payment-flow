@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECPay recurring billing demo (stage, static)</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#e4e7ec; --brand:#1f6feb; --ok:#12805c; --warn:#b54708; --bad:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#111827; color:#fff; padding:18px 28px; }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; color:#cbd5e1; font-size:13px; }
+  main { max-width:1180px; margin:0 auto; padding:24px 28px 60px; display:grid; gap:20px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px 20px; }
+  h2 { margin:0 0 12px; font-size:16px; }
+  .notice { border-left:4px solid var(--warn); background:#fffaeb; padding:10px 14px; border-radius:6px; font-size:14px; }
+  .notice.ok { border-color:var(--ok); background:#ecfdf3; }
+  .notice.bad { border-color:var(--bad); background:#fef3f2; }
+  .plans { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
+  .plan { border:2px solid var(--line); border-radius:10px; padding:14px; cursor:pointer; }
+  .plan:has(input:checked) { border-color:var(--brand); background:#f0f6ff; }
+  .plan input { margin-right:6px; }
+  .plan .price { font-size:22px; font-weight:700; margin:6px 0 2px; }
+  .plan .meta { color:var(--muted); font-size:13px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px; }
+  input[type=email] { padding:8px 10px; border:1px solid var(--line); border-radius:6px; min-width:260px; font:inherit; }
+  button { font:inherit; font-size:13px; padding:6px 10px; border-radius:6px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--brand); border-color:var(--brand); color:#fff; padding:8px 16px; font-size:15px; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  code, .mono { font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; background:#eef2f6; }
+  .s-active, .s-completed { background:#dcfae6; color:var(--ok); }
+  .s-pending { background:#eff4ff; color:#1849a9; }
+  .s-past_due { background:#fef0c7; color:var(--warn); }
+  .s-first_failed, .s-stopped, .s-cancelled { background:#fee4e2; color:var(--bad); }
+  .actions { display:flex; gap:6px; flex-wrap:wrap; }
+  .muted { color:var(--muted); }
+  details pre { background:#0f172a; color:#e2e8f0; padding:10px; border-radius:6px; overflow:auto; max-height:260px; font-size:12px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns:1fr; } }
+  dl { display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; margin:0; font-size:14px; }
+  dt { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>ECPay recurring billing demo <span style="font-weight:400;font-size:14px;color:#cbd5e1">· static stage build</span></h1>
+  <p>Shopify link → this subscribe page → choose a plan → pay on ECPay's <b>test</b> server (全方位金流 信用卡定期定額). No Shopify order is created.</p>
+</header>
+<main>
+  <div class="notice"><b>This is the GitHub Pages build.</b> It runs only in your browser and uses ECPay's <b>public test</b> merchant <code>3002607</code>. GitHub Pages cannot receive ECPay's server callbacks, so this page records results with <b>Simulate</b> buttons (correctly signed, then verified) and lets you open ECPay's real query result. Data stays in this browser (localStorage). For real callbacks, run the NestJS server from the repository.</div>
+  <div id="banner"></div>
+
+  <section>
+    <h2>1. Choose a plan</h2>
+    <div class="plans" id="plans"></div>
+    <div class="row">
+      <input type="email" id="email" placeholder="customer@example.com" value="demo@example.com">
+      <button class="primary" id="subscribe">Subscribe and pay with ECPay (test)</button>
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section>
+      <h2>2. Pay on ECPay's test page</h2>
+      <dl>
+        <dt>Card number</dt><dd class="mono">4311-9522-2222-2222</dd>
+        <dt>Security code</dt><dd class="mono">222</dd>
+        <dt>Expiry</dt><dd>Any future date</dd>
+        <dt>OTP / SMS</dt><dd>Use the code that ECPay's test page shows</dd>
+      </dl>
+      <p class="muted" style="font-size:13px">After payment, click ECPay's "back to store" button to return here.</p>
+    </section>
+    <section>
+      <h2>3. See the results</h2>
+      <ul style="font-size:14px;margin:0;padding-left:18px">
+        <li><b>Query ECPay</b>: opens ECPay's real QueryCreditCardPeriodInfo answer in a new tab. <code>RtnCode</code> 1 means the first charge succeeded.</li>
+        <li><b>Simulate</b>: builds a signed callback like ECPay's, verifies CheckMacValue, and applies the same rules as the server.</li>
+        <li><b>Cancel at ECPay</b>: sends a real Action=Cancel to the test server in a new tab. It is permanent.</li>
+      </ul>
+    </section>
+  </div>
+
+  <section>
+    <h2>Subscriptions <button id="reset" style="float:right">Clear demo data</button></h2>
+    <div id="subs" class="muted">Loading…</div>
+  </section>
+
+  <section>
+    <h2>Callback log <span class="muted" style="font-weight:400;font-size:13px">(latest 30, newest first)</span></h2>
+    <div id="log" class="muted">No callbacks yet.</div>
+  </section>
+</main>
+
+<script type="module">
+import { STAGE, applyCallback, buildCancel, buildCheckout, buildQuery, newTradeNo, simulatedCallback } from './ecpay-demo.js';
+
+const KEY = 'ecpay-demo-db';
+const pageUrl = location.origin + location.pathname;
+let plans = [];
+let db = load();
+const openRows = {};
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || { subscriptions: [], charges: [], callbackLog: [] }; }
+  catch { return { subscriptions: [], charges: [], callbackLog: [] }; }
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(db)); render(); }
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
+function twd(n) { return 'TWD ' + Number(n).toLocaleString('en-US'); }
+function period(p) {
+  const unit = { D: 'day', M: 'month', Y: 'year' }[p.periodType];
+  return 'every ' + (p.frequency > 1 ? p.frequency + ' ' + unit + 's' : unit) + ', ' + p.execTimes + ' charges max';
+}
+function flash(html, kind = '') { document.getElementById('banner').innerHTML = '<div class="notice ' + kind + '">' + html + '</div>'; }
+function postForm(action, fields, target) {
+  const f = document.createElement('form');
+  f.method = 'post'; f.action = action; if (target) f.target = target;
+  for (const [k, v] of Object.entries(fields)) {
+    const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; f.appendChild(i);
+  }
+  document.body.appendChild(f); f.submit(); f.remove();
+}
+
+function renderPlans() {
+  document.getElementById('plans').innerHTML = plans.map((p, i) =>
+    '<label class="plan"><div><input type="radio" name="plan" value="' + esc(p.id) + '"' + (i === 0 ? ' checked' : '') + '><b>' + esc(p.name) + '</b></div>' +
+    '<div class="price">' + twd(p.amount) + '</div><div class="meta">' + esc(period(p)) + '</div>' +
+    '<div class="meta" style="margin-top:6px">' + esc(p.description) + '</div></label>').join('');
+}
+
+function render() {
+  const el = document.getElementById('subs');
+  const subs = [...db.subscriptions].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  if (!subs.length) el.innerHTML = 'No subscriptions yet. Choose a plan above.';
+  else el.innerHTML = '<table><tr><th>Trade no.</th><th>Plan</th><th>Status</th><th>Access</th><th>Charges</th><th>Card</th><th>Actions</th></tr>' +
+    subs.map((s) => {
+      const plan = plans.find((p) => p.id === s.planId) || {};
+      const charges = db.charges.filter((c) => c.tradeNo === s.tradeNo);
+      const b = (act, label, extra = '', cls = '') => '<button class="' + cls + '" data-act="' + act + '" data-id="' + s.tradeNo + '" ' + extra + '>' + label + '</button>';
+      const acts = [];
+      if (s.status === 'pending') acts.push(b('pay', 'Pay on ECPay'));
+      acts.push(b('query', 'Query ECPay ↗'));
+      if (['active', 'past_due'].includes(s.status)) acts.push(b('cancel', 'Cancel at ECPay ↗', '', 'danger'));
+      acts.push(b('sim', 'Simulate first ✓', 'data-kind="first" data-ok="1"'), b('sim', 'Simulate first ✗', 'data-kind="first" data-ok="0"'),
+        b('sim', 'Simulate period ✓', 'data-kind="period" data-ok="1"'), b('sim', 'Simulate period ✗', 'data-kind="period" data-ok="0"'));
+      const table = charges.length
+        ? '<table><tr><th>Source</th><th>Result</th><th>Amount</th><th>gwsr</th><th>Date</th></tr>' + charges.map((c) =>
+          '<tr><td>' + esc(c.source) + '</td><td>' + (c.success ? '✅ ' : '❌ ') + esc(c.rtnCode + ' ' + c.rtnMsg) + '</td><td>' + twd(c.amount) +
+          '</td><td class="mono">' + esc(c.gwsr || '') + '</td><td>' + esc(c.processDate || '') + '</td></tr>').join('') + '</table>'
+        : '<span class="muted">No charges recorded.</span>';
+      return '<tr><td class="mono">' + esc(s.tradeNo) + '<br><span class="muted">' + esc(s.email) + '</span></td>' +
+        '<td>' + esc(plan.name || s.planId) + '<br><span class="muted">' + twd(s.amount) + '</span></td>' +
+        '<td><span class="badge s-' + esc(s.status) + '">' + esc(s.status) + '</span>' + (s.lastRtnMsg ? '<br><span class="muted">' + esc(s.lastRtnMsg) + '</span>' : '') + '</td>' +
+        '<td>' + (s.status === 'active' ? '🟢 on' : '⚪ off') + '</td>' +
+        '<td>' + s.totalSuccessTimes + ' / ' + s.execTimes + (s.consecutiveFailures ? '<br><span style="color:var(--bad)">' + s.consecutiveFailures + ' failed in a row</span>' : '') + '</td>' +
+        '<td>' + (s.card4no ? '•••• ' + esc(s.card4no) : '') + '</td>' +
+        '<td><div class="actions">' + acts.join('') + '</div><details data-id="' + s.tradeNo + '"' + (openRows[s.tradeNo] ? ' open' : '') +
+        '><summary>' + charges.length + ' charge(s)</summary>' + table + '</details></td></tr>';
+    }).join('') + '</table>';
+
+  const log = document.getElementById('log');
+  log.innerHTML = !db.callbackLog.length ? 'No callbacks yet.' :
+    '<table><tr><th>Time</th><th>Route</th><th>Trade no.</th><th>Outcome</th><th>Body</th></tr>' + db.callbackLog.map((e) =>
+      '<tr><td>' + esc(new Date(e.at).toLocaleTimeString()) + '</td><td>' + esc(e.route) + '</td><td class="mono">' + esc(e.body.MerchantTradeNo) +
+      '</td><td>' + esc(e.outcome) + '</td><td><details><summary>show</summary><pre>' + esc(JSON.stringify(e.body, null, 2)) + '</pre></details></td></tr>').join('') + '</table>';
+}
+
+document.getElementById('subscribe').addEventListener('click', async () => {
+  const planId = document.querySelector('input[name=plan]:checked')?.value;
+  const plan = plans.find((p) => p.id === planId);
+  const email = document.getElementById('email').value;
+  if (!plan) return flash('Choose a plan.', 'bad');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return flash('Enter a valid email.', 'bad');
+  const sub = { tradeNo: newTradeNo(), planId: plan.id, email, amount: plan.amount, periodType: plan.periodType, frequency: plan.frequency,
+    execTimes: plan.execTimes, status: 'pending', createdAt: new Date().toISOString(), totalSuccessTimes: 0, consecutiveFailures: 0 };
+  db.subscriptions.push(sub); save();
+  postForm(STAGE.checkout, await buildCheckout(sub, plan, pageUrl));
+});
+
+document.getElementById('reset').addEventListener('click', () => {
+  if (confirm('Clear all demo data in this browser?')) { db = { subscriptions: [], charges: [], callbackLog: [] }; save(); }
+});
+
+document.getElementById('subs').addEventListener('toggle', (ev) => {
+  if (ev.target.tagName === 'DETAILS') openRows[ev.target.dataset.id] = ev.target.open;
+}, true);
+
+document.getElementById('subs').addEventListener('click', async (ev) => {
+  const btn = ev.target.closest('button'); if (!btn) return;
+  const sub = db.subscriptions.find((s) => s.tradeNo === btn.dataset.id); if (!sub) return;
+  const plan = plans.find((p) => p.id === sub.planId);
+  if (btn.dataset.act === 'pay') return postForm(STAGE.checkout, await buildCheckout(sub, plan, pageUrl));
+  if (btn.dataset.act === 'query') {
+    postForm(STAGE.query, await buildQuery(sub.tradeNo), '_blank');
+    return flash('Opened ECPay\'s query answer for <code>' + esc(sub.tradeNo) + '</code> in a new tab. <code>RtnCode</code> 1 with <code>TotalSuccessTimes</code> ≥ 1 means the first charge succeeded: click <b>Simulate first ✓</b> to record it here. <code>10200047</code> means ECPay has no paid order yet.');
+  }
+  if (btn.dataset.act === 'cancel') {
+    if (!confirm('Cancel ' + sub.tradeNo + ' at ECPay (test server)? This is permanent.')) return;
+    postForm(STAGE.action, await buildCancel(sub.tradeNo), '_blank');
+    Object.assign(sub, { status: 'cancelled', lastRtnMsg: 'Cancel sent to ECPay' }); save();
+    return flash('Sent Action=Cancel to ECPay in a new tab. <code>RtnCode=1</code> means cancelled. <code>90100149</code> means it was already disabled.', 'ok');
+  }
+  if (btn.dataset.act === 'sim') {
+    const body = await simulatedCallback(sub, btn.dataset.kind, btn.dataset.ok === '1');
+    const outcome = await applyCallback(db, btn.dataset.kind, body); save();
+    flash('Simulated ' + esc(btn.dataset.kind) + ' callback → CheckMacValue verified → <b>' + esc(outcome) + '</b>. The server would reply <code>1|OK</code>.', 'ok');
+  }
+});
+
+(async () => {
+  try { plans = await (await fetch('plans.json')).json(); } catch { flash('Could not load plans.json', 'bad'); }
+  renderPlans(); render();
+  const back = new URLSearchParams(location.search).get('back');
+  if (back) {
+    flash('You came back from ECPay for <code>' + esc(back) + '</code>. GitHub Pages cannot receive ECPay\'s server callback. Click <b>Query ECPay ↗</b> to see the real result, then <b>Simulate first ✓</b> to record it.', 'ok');
+    history.replaceState(null, '', pageUrl);
+  }
+})();
+</script>
+</body>
+</html>

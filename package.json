@@ -6,7 +6,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/src/main.js",
     "dev": "tsc -p tsconfig.json && node dist/src/main.js",
-    "test": "tsc -p tsconfig.json && node --test \"dist/test/**/*.test.js\""
+    "test": "tsc -p tsconfig.json && node --test \"dist/test/**/*.test.js\" \"test/**/*.test.mjs\"",
+    "build:pages": "tsc -p tsconfig.json && node scripts/build-pages.mjs"
   },
   "author": "",
   "license": "ISC",

@@ -86,6 +86,9 @@ export class ApiController {
       CustomField3: '',
       CustomField4: '',
     };
+    // Each simulated period charge gets its own day, like real schedule runs.
+    const runs = sub.totalSuccessTimes + sub.consecutiveFailures;
+    const processDate = taipeiNow(new Date(Date.now() + runs * 86_400_000));
     const payload: Record<string, string> =
       body.kind === 'first'
         ? {
@@ -106,7 +109,7 @@ export class ApiController {
             ExecTimes: String(sub.execTimes),
             Amount: String(sub.amount),
             gwsr: ok ? gwsr : '',
-            ProcessDate: now,
+            ProcessDate: processDate,
             AuthCode: ok ? '777777' : '',
             FirstAuthAmount: String(sub.amount),
             TotalSuccessTimes: String(sub.totalSuccessTimes + (ok ? 1 : 0)),

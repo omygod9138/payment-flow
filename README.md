@@ -45,6 +45,21 @@ The ECPay stage vendor dashboard (`stagetest3` / `test1234`, from https://develo
 | Actions | Pay on ECPay, Query ECPay, Cancel, Simulate first/period success or failure. |
 | Callback log | Every callback with its outcome and raw body. |
 
+## GitHub Pages demo (static, stage only)
+
+`static/` holds a browser-only version of the demo. `.github/workflows/pages.yml` builds it and deploys it to GitHub Pages on each push to `main`.
+
+- It opens ECPay's real **test** checkout with the public test merchant `3002607`. Those keys are public. Never put real keys in a static page.
+- GitHub Pages cannot run the NestJS server or receive ECPay callbacks. The page records results with **Simulate** buttons. They build a signed callback, verify `CheckMacValue`, and apply the same rules as the server.
+- **Query ECPay** and **Cancel at ECPay** send real signed requests to the test server and open ECPay's answer in a new tab.
+- Data stays in the browser (localStorage).
+
+One-time setup: in the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
+
+Build it locally with `npm run build:pages` (output in `site/`).
+
+`.github/workflows/ci.yml` runs the tests and the Pages build on each pull request and on `main`.
+
 ## Endpoints
 
 | Method | Path | Use |
