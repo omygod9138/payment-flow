@@ -43,6 +43,117 @@ export function stateView({ config, store, billing }: AppDeps) {
   };
 }
 
+/** ECPay stops a schedule after this many failed charges in a row (same rule as BillingService). */
+export const ECPAY_MAX_ATTEMPTS = 6;
+
+export type RetryOutcome =
+  | 'recovered' // a later charge succeeded
+  | 'retrying' // still past due, ECPay will try again
+  | 'stopped' // ECPay gave up (6 failures in a row)
+  | 'cancelled' // we cancelled while it was failing
+  | 'no_retry'; // the first charge failed: ECPay starts no schedule, so nothing retries
+
+/** GET /api/admin: subscribers, every charge, and failed charges grouped into retry runs. */
+export function adminView({ config, store, billing }: AppDeps) {
+  const subs = store.listSubscriptions();
+  const planName = (id: string) => PLANS.find((p) => p.id === id)?.name ?? id;
+
+  const subscribers = subs.map((s) => {
+    const charges = store.chargesFor(s.tradeNo);
+    return {
+      tradeNo: s.tradeNo,
+      email: s.email,
+      planId: s.planId,
+      planName: planName(s.planId),
+      amount: s.amount,
+      status: s.status,
+      hasAccess: billing.hasAccess(s),
+      card4no: s.card4no,
+      totalSuccessTimes: s.totalSuccessTimes,
+      execTimes: s.execTimes,
+      consecutiveFailures: s.consecutiveFailures,
+      paidTotal: charges.filter((c) => c.success).reduce((sum, c) => sum + c.amount, 0),
+      lastChargeAt: charges.length ? charges[charges.length - 1].receivedAt : undefined,
+      createdAt: s.createdAt,
+      activatedAt: s.activatedAt,
+      cancelledAt: s.cancelledAt,
+      lastReconciledAt: s.lastReconciledAt,
+      lastRtnMsg: s.lastRtnMsg,
+    };
+  });
+
+  const bySub = new Map(subs.map((s) => [s.tradeNo, s]));
+  const transactions = subs
+    .flatMap((s) => store.chargesFor(s.tradeNo))
+    .map((c) => ({ ...c, email: bySub.get(c.tradeNo)?.email ?? '', planName: planName(bySub.get(c.tradeNo)?.planId ?? '') }))
+    .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+
+  // A retry run is a streak of failed charges on one subscription, ended by a success or still open.
+  const retries: Array<{
+    tradeNo: string;
+    email: string;
+    planName: string;
+    attempts: Array<{ n: number; source: string; success: boolean; rtnCode: string; rtnMsg: string; processDate?: string; receivedAt: string; simulated: boolean }>;
+    failedAttempts: number;
+    maxAttempts: number;
+    outcome: RetryOutcome;
+    startedAt: string;
+    endedAt?: string;
+  }> = [];
+  for (const s of subs) {
+    const charges = [...store.chargesFor(s.tradeNo)].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+    let run: (typeof retries)[number] | undefined;
+    for (const c of charges) {
+      if (!c.success) {
+        if (!run) {
+          run = { tradeNo: s.tradeNo, email: s.email, planName: planName(s.planId), attempts: [], failedAttempts: 0, maxAttempts: ECPAY_MAX_ATTEMPTS, outcome: 'retrying', startedAt: c.receivedAt };
+          retries.push(run);
+        }
+        run.failedAttempts++;
+        run.attempts.push({ n: run.attempts.length + 1, source: c.source, success: false, rtnCode: c.rtnCode, rtnMsg: c.rtnMsg, processDate: c.processDate, receivedAt: c.receivedAt, simulated: c.simulated });
+        if (c.source === 'first') {
+          run.outcome = 'no_retry';
+          run.endedAt = c.receivedAt;
+          run = undefined;
+        }
+      } else if (run) {
+        run.attempts.push({ n: run.attempts.length + 1, source: c.source, success: true, rtnCode: c.rtnCode, rtnMsg: c.rtnMsg, processDate: c.processDate, receivedAt: c.receivedAt, simulated: c.simulated });
+        run.outcome = 'recovered';
+        run.endedAt = c.receivedAt;
+        run = undefined;
+      }
+    }
+    if (run) {
+      // Still open: the subscription status says what happens next.
+      if (s.status === 'stopped' || run.failedAttempts >= ECPAY_MAX_ATTEMPTS) run.outcome = 'stopped';
+      else if (s.status === 'cancelled') run.outcome = 'cancelled';
+      else run.outcome = 'retrying';
+      if (run.outcome !== 'retrying') run.endedAt = run.attempts[run.attempts.length - 1].receivedAt;
+    }
+  }
+  retries.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+
+  const count = (st: string) => subs.filter((s) => s.status === st).length;
+  return {
+    env: config.env,
+    merchantId: config.merchantId,
+    generatedAt: new Date().toISOString(),
+    summary: {
+      subscribers: subs.length,
+      active: count('active'),
+      pastDue: count('past_due'),
+      stoppedOrCancelled: count('stopped') + count('cancelled'),
+      transactions: transactions.length,
+      failedTransactions: transactions.filter((t) => !t.success).length,
+      collected: transactions.filter((t) => t.success).reduce((sum, t) => sum + t.amount, 0),
+      openRetries: retries.filter((r) => r.outcome === 'retrying').length,
+    },
+    subscribers,
+    transactions,
+    retries,
+  };
+}
+
 /** POST /api/subscriptions */
 export function createSubscription({ billing }: AppDeps, body: { planId?: string; email?: string } | undefined) {
   const sub = billing.createSubscription(body?.planId ?? '', body?.email ?? '');

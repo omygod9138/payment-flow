@@ -87,3 +87,38 @@ test('worker: result redirect and demo page', async () => {
   assert.equal(r.status, 303);
   assert.match(r.headers.get('location') ?? '', /^\/\?tradeNo=SUBX&result=1/);
 });
+
+test('worker: admin page and /api/admin group failed charges into retry runs', async () => {
+  const { call } = app();
+  assert.match(await (await call('GET', '/admin')).text(), /Billing admin/);
+  const create = async () => ((await (await call('POST', '/api/subscriptions', { planId: 'daily-demo', email: 'r@b.co' })).json()) as any).tradeNo as string;
+  const sim = (tradeNo: string, kind: string, success: boolean) => call('POST', '/api/dev/simulate', { tradeNo, kind, success });
+
+  const recovered = await create();
+  await sim(recovered, 'first', true);
+  await sim(recovered, 'period', false);
+  await sim(recovered, 'period', false);
+  await sim(recovered, 'period', true);
+
+  const stopped = await create();
+  await sim(stopped, 'first', true);
+  for (let i = 0; i < 6; i++) await sim(stopped, 'period', false);
+
+  const retrying = await create();
+  await sim(retrying, 'first', true);
+  await sim(retrying, 'period', false);
+
+  const firstFail = await create();
+  await sim(firstFail, 'first', false);
+
+  const view = (await (await call('GET', '/api/admin')).json()) as any;
+  assert.equal(view.subscribers.length, 4);
+  assert.equal(view.transactions.length, 4 + 7 + 2 + 1);
+  assert.equal(view.summary.failedTransactions, 2 + 6 + 1 + 1);
+  const run = (id: string) => view.retries.filter((r: any) => r.tradeNo === id);
+  assert.deepEqual(run(recovered).map((r: any) => [r.outcome, r.failedAttempts, r.attempts.length]), [['recovered', 2, 3]]);
+  assert.deepEqual(run(stopped).map((r: any) => [r.outcome, r.failedAttempts]), [['stopped', 6]]);
+  assert.deepEqual(run(retrying).map((r: any) => [r.outcome, r.failedAttempts]), [['retrying', 1]]);
+  assert.deepEqual(run(firstFail).map((r: any) => r.outcome), ['no_retry']);
+  assert.equal(view.summary.openRetries, 1);
+});
