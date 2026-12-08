@@ -36,7 +36,9 @@ export interface AppConfig {
   reconcileIntervalMs: number;
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+export type EnvVars = Record<string, string | undefined>;
+
+export function loadConfig(env: EnvVars = process.env): AppConfig {
   const ecpayEnv: EcpayEnv = env.ECPAY_ENV === 'production' ? 'production' : 'stage';
   const pick = (name: string, fallback: string) => {
     const value = env[name];

@@ -1,29 +1,32 @@
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { APP_CONFIG, type AppConfig } from '../config.js';
+import type { AppConfig } from '../config.js';
+import { badRequest, notFound } from '../http-error.js';
 import { EcpayClient, newTradeNo } from '../ecpay/ecpay.client.js';
 import { findPlan, validatePlan } from '../plans.js';
-import { STORE, Store, type Subscription } from './store.js';
+import { Store, type Subscription } from './store.js';
 
 const ECPAY_MAX_FAILURES = 6;
 const CANCEL_OK_CODES = new Set(['1', '90100149']); // 90100149: order is already disabled
 
-@Injectable()
-export class BillingService {
-  private readonly logger = new Logger(BillingService.name);
+export interface BillingLogger {
+  warn(message: string): void;
+}
 
+/** Plain class (no NestJS decorators) so the NestJS server and the Worker share it. */
+export class BillingService {
   constructor(
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
-    @Inject(STORE) private readonly store: Store,
+    private readonly config: AppConfig,
+    private readonly store: Store,
     private readonly ecpay: EcpayClient,
+    private readonly logger: BillingLogger = { warn: (m) => console.warn(`[BillingService] ${m}`) },
   ) {}
 
   /** Step 1 of the flow: save a pending subscription. */
   createSubscription(planId: string, email: string): Subscription {
     const plan = findPlan(planId);
-    if (!plan) throw new BadRequestException('Unknown plan');
+    if (!plan) throw badRequest('Unknown plan');
     const errors = validatePlan(plan);
-    if (errors.length) throw new BadRequestException(errors.join('; '));
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email ?? '')) throw new BadRequestException('A valid email is required');
+    if (errors.length) throw badRequest(errors.join('; '));
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email ?? '')) throw badRequest('A valid email is required');
 
     const sub: Subscription = {
       tradeNo: newTradeNo(),
@@ -45,9 +48,9 @@ export class BillingService {
   /** Step 2: the signed form that the browser auto-submits to ECPay. */
   checkoutForm(tradeNo: string) {
     const sub = this.requireSub(tradeNo);
-    if (sub.status !== 'pending') throw new BadRequestException(`Subscription is ${sub.status}, not pending`);
+    if (sub.status !== 'pending') throw badRequest(`Subscription is ${sub.status}, not pending`);
     const plan = findPlan(sub.planId);
-    if (!plan) throw new BadRequestException('Plan no longer exists');
+    if (!plan) throw badRequest('Plan no longer exists');
     return this.ecpay.buildCheckout(sub.tradeNo, plan);
   }
 
@@ -232,7 +235,7 @@ export class BillingService {
     if (sub.status === 'cancelled') return { sub, rtnCode: '1', rtnMsg: 'Already cancelled' };
     const result = await this.ecpay.cancel(tradeNo);
     if (!CANCEL_OK_CODES.has(result.rtnCode)) {
-      throw new BadRequestException(`ECPay refused the cancel: ${result.rtnCode} ${result.rtnMsg}`);
+      throw badRequest(`ECPay refused the cancel: ${result.rtnCode} ${result.rtnMsg}`);
     }
     const updated = this.store.updateSubscription(tradeNo, {
       status: 'cancelled',
@@ -248,7 +251,7 @@ export class BillingService {
 
   private requireSub(tradeNo: string): Subscription {
     const sub = this.store.getSubscription(tradeNo);
-    if (!sub) throw new NotFoundException('Unknown subscription');
+    if (!sub) throw notFound('Unknown subscription');
     return sub;
   }
 }

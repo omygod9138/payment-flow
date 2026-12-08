@@ -1,14 +1,10 @@
-import { BadRequestException, Body, Controller, Header, HttpCode, Inject, Logger, Post, Res } from '@nestjs/common';
+import { Body, Controller, Header, HttpCode, Inject, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import { type AppDeps, asStrings, processResultCallback, processServerCallback } from '../app-core.js';
 import { BillingService } from '../billing/billing.service.js';
 import { STORE, Store } from '../billing/store.js';
+import { APP_CONFIG, type AppConfig } from '../config.js';
 import { EcpayClient } from './ecpay.client.js';
-
-function asStrings(body: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries((body ?? {}) as Record<string, unknown>)) out[k] = String(v ?? '');
-  return out;
-}
 
 /**
  * Server-to-server callbacks from ECPay.
@@ -17,55 +13,36 @@ function asStrings(body: unknown): Record<string, string> {
  */
 @Controller('ecpay')
 export class EcpayCallbackController {
-  private readonly logger = new Logger(EcpayCallbackController.name);
+  private readonly deps: AppDeps;
 
   constructor(
-    private readonly ecpay: EcpayClient,
-    private readonly billing: BillingService,
-    @Inject(STORE) private readonly store: Store,
-  ) {}
+    @Inject(APP_CONFIG) config: AppConfig,
+    @Inject(STORE) store: Store,
+    billing: BillingService,
+    ecpay: EcpayClient,
+  ) {
+    this.deps = { config, store, billing, ecpay };
+  }
 
   @Post('first')
   @HttpCode(200)
   @Header('Content-Type', 'text/plain')
   first(@Body() raw: unknown): string {
-    return this.handle('first', asStrings(raw), (b) => this.billing.handleFirstResult(b));
+    processServerCallback(this.deps, 'first', asStrings(raw));
+    return '1|OK';
   }
 
   @Post('period')
   @HttpCode(200)
   @Header('Content-Type', 'text/plain')
   period(@Body() raw: unknown): string {
-    return this.handle('period', asStrings(raw), (b) => this.billing.handlePeriodResult(b));
+    processServerCallback(this.deps, 'period', asStrings(raw));
+    return '1|OK';
   }
 
   /** OrderResultURL: ECPay sends the customer's browser back here. Display only, never grants access. */
   @Post('result')
   result(@Body() raw: unknown, @Res() res: Response) {
-    const body = asStrings(raw);
-    const valid = this.ecpay.verify(body);
-    this.store.logCallback({
-      at: new Date().toISOString(),
-      route: 'result (browser)',
-      outcome: valid ? `browser returned, RtnCode=${body.RtnCode}` : 'invalid CheckMacValue',
-      body,
-    });
-    const params = new URLSearchParams({
-      tradeNo: body.MerchantTradeNo ?? '',
-      result: valid ? (body.RtnCode ?? '') : 'invalid',
-      msg: body.RtnMsg ?? '',
-    });
-    res.redirect(303, `/?${params}`);
-  }
-
-  private handle(route: string, body: Record<string, string>, fn: (b: Record<string, string>) => string): string {
-    if (!this.ecpay.verify(body)) {
-      this.store.logCallback({ at: new Date().toISOString(), route, outcome: 'rejected: invalid CheckMacValue', body });
-      throw new BadRequestException('Invalid CheckMacValue');
-    }
-    const outcome = fn(body);
-    this.logger.log(`${route} ${body.MerchantTradeNo}: ${outcome}`);
-    this.store.logCallback({ at: new Date().toISOString(), route, outcome, body });
-    return '1|OK';
+    res.redirect(303, processResultCallback(this.deps, asStrings(raw)));
   }
 }

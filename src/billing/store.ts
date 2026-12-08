@@ -1,5 +1,3 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
-import { dirname } from 'node:path';
 import type { PeriodType } from '../plans.js';
 
 export type SubscriptionStatus =
@@ -52,31 +50,43 @@ export interface CallbackLogEntry {
   body: Record<string, string>;
 }
 
-interface Db {
+export interface Db {
   subscriptions: Subscription[];
   charges: Charge[];
   callbackLog: CallbackLogEntry[];
 }
 
+/** Where the store keeps its data. Both methods are synchronous, so one request never interleaves two writes. */
+export interface Persistence {
+  load(): Db | undefined;
+  save(db: Db): void;
+}
+
+/** Keeps data in memory only (tests). */
+export function memoryPersistence(): Persistence {
+  let saved: string | undefined;
+  return {
+    load: () => (saved ? (JSON.parse(saved) as Db) : undefined),
+    save: (db) => {
+      saved = JSON.stringify(db);
+    },
+  };
+}
+
 /**
- * JSON file store for the POC. All writes are synchronous, so one Node process
- * never interleaves two writes. Replace with a real database for production and
- * put a unique index on Charge.key.
+ * Store for the POC. The NestJS server keeps it in a JSON file (store-file.ts).
+ * The Worker keeps it in one SQLite-backed Durable Object (src/worker/index.ts).
+ * Replace with a real database for production and put a unique index on Charge.key.
  */
 export class Store {
   private db: Db;
 
-  constructor(private readonly file: string) {
-    this.db = existsSync(file)
-      ? (JSON.parse(readFileSync(file, 'utf8')) as Db)
-      : { subscriptions: [], charges: [], callbackLog: [] };
+  constructor(private readonly persistence: Persistence) {
+    this.db = persistence.load() ?? { subscriptions: [], charges: [], callbackLog: [] };
   }
 
   private save() {
-    mkdirSync(dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.db, null, 2));
-    renameSync(tmp, this.file);
+    this.persistence.save(this.db);
   }
 
   listSubscriptions(): Subscription[] {

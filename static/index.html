@@ -53,7 +53,8 @@
   <p>Shopify link → this subscribe page → choose a plan → pay on ECPay's <b>test</b> server (全方位金流 信用卡定期定額). No Shopify order is created.</p>
 </header>
 <main>
-  <div class="notice"><b>This is the GitHub Pages build.</b> It runs only in your browser and uses ECPay's <b>public test</b> merchant <code>3002607</code>. GitHub Pages cannot receive ECPay's server callbacks, so this page records results with <b>Simulate</b> buttons (correctly signed, then verified) and lets you open ECPay's real query result. Data stays in this browser (localStorage). For real callbacks, run the NestJS server from the repository.</div>
+  <div class="notice"><b>This is the GitHub Pages build.</b> It runs only in your browser and uses ECPay's <b>public test</b> merchant <code>3002607</code>. GitHub Pages cannot receive ECPay's server callbacks, so this page records results with <b>Simulate</b> buttons (correctly signed, then verified) and lets you open ECPay's real query result. Data stays in this browser (localStorage). For real callbacks, use the live backend below.</div>
+  <div class="notice ok" style="margin-top:8px"><b>Live backend with real ECPay callbacks:</b> <a href="https://ecpay-poc.fjordbattle.workers.dev/">ecpay-poc.fjordbattle.workers.dev</a>. It runs on a Cloudflare Worker, receives ECPay's <code>ReturnURL</code> and <code>PeriodReturnURL</code> calls, and runs a daily reconciliation. Stage only.</div>
   <div id="banner"></div>
 
   <section>
