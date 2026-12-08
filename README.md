@@ -1,3 +1,119 @@
-# payment-flow
+# payment-flow: ECPay recurring billing POC
 
-ECPay recurring billing for a Shopify store.
+A NestJS proof of concept for subscription billing with ECPay all-in-one recurring credit card payments (全方位金流 信用卡定期定額).
+
+Flow: Shopify link → our subscribe page → user selects a plan → user pays on ECPay. The flow creates no Shopify order. ECPay stores the card and runs the schedule. Our server does not charge cards.
+
+> **Launch blocker:** Shopify Terms of Service section 4.5 and section 1.8. Get written permission from Shopify Support before launch. See the handoff document.
+
+## Quick start
+
+Requirements: Node.js 22 or later.
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:3000. On stage, the app uses ECPay's public test merchant (`3002607`) when no credentials are set.
+
+Test card: `4311-9522-2222-2222`, security code `222`, any future expiry date.
+
+### Receive real ECPay callbacks
+
+ECPay sends `ReturnURL` and `PeriodReturnURL` from its servers. They must be public, use a domain name, and use port 80 or 443. On localhost, ECPay cannot reach them. Use a tunnel:
+
+```bash
+cloudflared tunnel --url http://localhost:3000
+# then, in another terminal (PowerShell: $env:APP_URL="https://xxxx.trycloudflare.com"; npm start)
+APP_URL=https://xxxx.trycloudflare.com npm start
+```
+
+Without a tunnel, the demo still works:
+
+- **Query ECPay** calls `QueryCreditCardPeriodInfo` and activates the subscription if the first charge succeeded.
+- **Simulate** sends a correctly signed fake callback to this server (stage only).
+
+The ECPay stage vendor dashboard (`stagetest3` / `test1234`, from https://developers.ecpay.com.tw/64471/) also has a simulated payment button. It sends a callback with `SimulatePaid=1`.
+
+## Demo page
+
+| Area | What it does |
+|---|---|
+| Choose a plan | Daily demo (TWD 30 × 5), monthly (TWD 299), yearly (TWD 2,990). Creates a `pending` subscription and auto-submits the signed form to ECPay. |
+| Subscriptions | Status, access, charge count, card last 4 digits, and every recorded charge. |
+| Actions | Pay on ECPay, Query ECPay, Cancel, Simulate first/period success or failure. |
+| Callback log | Every callback with its outcome and raw body. |
+
+## Endpoints
+
+| Method | Path | Use |
+|---|---|---|
+| GET | `/` | Demo page |
+| GET | `/checkout/:tradeNo` | Auto-submit form to ECPay `AioCheckOut/V5` |
+| POST | `/ecpay/first` | `ReturnURL`: first charge result. Replies `1|OK`. |
+| POST | `/ecpay/period` | `PeriodReturnURL`: second charge onward. Replies `1|OK`. |
+| POST | `/ecpay/result` | `OrderResultURL`: browser return. Display only, never grants access. |
+| GET | `/api/state` | Plans, subscriptions, charges, callback log |
+| POST | `/api/subscriptions` | `{ planId, email }` → pending subscription |
+| POST | `/api/subscriptions/:tradeNo/reconcile` | Query ECPay and sync. Never charges. |
+| POST | `/api/subscriptions/:tradeNo/cancel` | `CreditCardPeriodAction` `Action=Cancel`. Permanent. |
+| POST | `/api/reconcile` | Reconcile all open subscriptions (the daily job runs this) |
+| POST | `/api/dev/simulate` | `{ tradeNo, kind: "first"\|"period", success }`. Stage only. |
+
+## Rules that the code enforces
+
+- `TotalAmount` equals `PeriodAmount`, whole TWD. Plans are checked against the `PeriodType` / `Frequency` / `ExecTimes` limits (`src/plans.ts`).
+- `MerchantTradeNo` is unique, alphanumeric, 20 characters max. `MerchantTradeDate` uses Asia/Taipei time.
+- Every callback is checked with `CheckMacValue`. A bad value gets HTTP 400. A good one gets HTTP 200 and exactly `1|OK`.
+- Callback processing is idempotent. Successful charges are keyed by `gwsr`, the first charge by trade number.
+- Access is on only when the last charge has `RtnCode` `1`. A charge amount that differs from the plan does not activate.
+- A failed first charge sets `first_failed`. ECPay starts no schedule, so the customer needs a new order.
+- A failed period charge sets `past_due` (access off). Six failures in a row set `stopped`.
+- A cancelled subscription never gets access back, even if a late callback arrives.
+- `SimulatePaid=1` is ignored in production. Production refuses to start without real credentials. Dev tools are off in production.
+- A daily reconciliation job queries every open subscription. It does not charge.
+
+## Subscription states
+
+| State | Access | Meaning |
+|---|---|---|
+| `pending` | off | Order created, no successful first charge yet |
+| `active` | on | Last charge succeeded |
+| `past_due` | off | A period charge failed |
+| `first_failed` | off | First charge failed. Create a new order. |
+| `stopped` | off | ECPay ended the schedule (for example after six failures) |
+| `completed` | off | All `ExecTimes` charges ran |
+| `cancelled` | off | We cancelled it at ECPay. Permanent. |
+
+## Tests
+
+```bash
+npm test
+```
+
+The tests cover the signature (against ECPay's published example), plan rules, the checkout form, both callbacks, idempotency, failure handling, reconciliation, cancel, and production safety checks. ECPay API calls are mocked in tests.
+
+## POC limits
+
+- Storage is a JSON file (`data/db.json`). Use a database with a unique index on the charge key in production.
+- No customer accounts or login. Access is a status flag only.
+- No e-invoice. No plan change (that needs card binding, 綁定信用卡).
+- `ReAuth` (retry a failed charge) is not wired. ECPay says it cannot be tested on stage.
+
+## Open questions (from the handoff)
+
+1. What does the subscriber receive each period?
+2. Do users upgrade or downgrade mid-subscription? If yes, research card binding.
+3. Can the client's ECPay account use recurring billing in production?
+4. Does ECPay call `PeriodReturnURL` when a charge fails? The notification page says any `RtnCode` other than `1` is an error, which suggests yes. Confirm on stage.
+5. How do we issue e-invoices for each charge?
+
+## References
+
+- Recurring payment: https://developers.ecpay.com.tw/2868/
+- Recurring result notification: https://developers.ecpay.com.tw/5631/
+- Recurring order query: https://developers.ecpay.com.tw/2892/
+- Recurring order action (cancel): https://developers.ecpay.com.tw/2900/
+- Signature: https://developers.ecpay.com.tw/2902/
+- Test information: https://developers.ecpay.com.tw/64471/
