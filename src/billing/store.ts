@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { PeriodType } from '../plans.js';
+import type { OrderSnapshot } from '../shopify/order-snapshot.js';
 
 export type SubscriptionStatus =
   | 'pending' // order created, no successful first charge yet
@@ -13,6 +14,8 @@ export type SubscriptionStatus =
 
 export interface Subscription {
   tradeNo: string; // MerchantTradeNo
+  /** 'plan': picked on our page. 'order': "subscribe to this order" from the Shopify cart. */
+  kind?: 'plan' | 'order';
   planId: string;
   email: string;
   amount: number;
@@ -29,6 +32,8 @@ export interface Subscription {
   lastRtnMsg?: string;
   lastReconciledAt?: string;
   cancelledAt?: string;
+  /** kind 'order' only: the cart items, locked prices and shipping details. */
+  order?: OrderSnapshot;
 }
 
 export interface Charge {
@@ -43,6 +48,10 @@ export interface Charge {
   processDate?: string;
   simulated: boolean;
   receivedAt: string;
+  /** kind 'order' only: the Shopify order created for this charge. */
+  shopifyOrderId?: string;
+  shopifyOrderName?: string;
+  shopifyError?: string;
 }
 
 export interface CallbackLogEntry {
@@ -114,6 +123,14 @@ export class Store {
     this.db.charges.push(charge);
     this.save();
     return true;
+  }
+
+  updateCharge(key: string, patch: Partial<Charge>): Charge {
+    const charge = this.db.charges.find((c) => c.key === key);
+    if (!charge) throw new Error(`Unknown charge ${key}`);
+    Object.assign(charge, patch);
+    this.save();
+    return charge;
   }
 
   chargesFor(tradeNo: string): Charge[] {

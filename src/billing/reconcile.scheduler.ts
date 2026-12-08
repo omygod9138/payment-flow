@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../config.js';
+import { OrderSubscriptionService } from '../shopify/order-subscription.service.js';
 import { BillingService } from './billing.service.js';
 
 /** Daily reconciliation with the query API. It never charges a card. */
@@ -11,6 +12,7 @@ export class ReconcileScheduler implements OnApplicationBootstrap, OnApplication
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly billing: BillingService,
+    private readonly orders: OrderSubscriptionService,
   ) {}
 
   onApplicationBootstrap() {
@@ -26,6 +28,8 @@ export class ReconcileScheduler implements OnApplicationBootstrap, OnApplication
   async run() {
     const results = await this.billing.reconcileAll();
     this.logger.log(`Reconciled ${results.length} subscriptions, ${results.filter((r) => !r.ok).length} errors`);
+    // Retry Shopify orders for paid charges that have none (lost callback or Shopify error).
+    await this.orders.syncAll();
     return results;
   }
 }

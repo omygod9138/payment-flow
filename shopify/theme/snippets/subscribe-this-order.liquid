@@ -1,0 +1,87 @@
+{% comment %}
+  "Subscribe to this order" checkbox for the Shopify cart (ECPay recurring billing POC).
+
+  Install (Online Store > Themes > Edit code):
+  1. Add this file as snippets/subscribe-this-order.liquid.
+  2. Render it above the checkout button in the cart page and the cart drawer, for example in
+     sections/main-cart-footer.liquid and snippets/cart-drawer.liquid (Dawn):
+       {% render 'subscribe-this-order', app_url: 'https://YOUR-BACKEND.example.com' %}
+
+  When the box is checked, the checkout button does not open Shopify Checkout. The script reads
+  /cart.js and posts the cart to our backend, which re-prices it with the Admin API, asks for
+  shipping details and sends the customer to ECPay recurring billing (信用卡定期定額).
+  When the box is not checked, Shopify Checkout runs as usual.
+
+  Launch blocker: Shopify Terms of Service 4.5 requires Shopify Checkout for store sales.
+  Get written permission from Shopify before you use this on a live store.
+{% endcomment %}
+<div class="subscribe-this-order" style="margin: 0 0 1rem; text-align: left;">
+  <label style="display: flex; gap: .6rem; align-items: flex-start; cursor: pointer;">
+    <input type="checkbox" class="js-subscribe-this-order" style="margin-top: .3rem;">
+    <span>
+      <strong>Subscribe to this order</strong><br>
+      <small>We ship these items every month and charge your credit card each month through ECPay. You can cancel any time.</small>
+    </span>
+  </label>
+</div>
+<script>
+  (function () {
+    if (window.__subscribeThisOrder) return; // the cart page and the drawer can both render this snippet
+    window.__subscribeThisOrder = true;
+    var APP_URL = {{ app_url | json }};
+    var KEY = 'subscribe-this-order';
+
+    function boxes() { return document.querySelectorAll('.js-subscribe-this-order'); }
+    function checked() {
+      for (var i = 0, b = boxes(); i < b.length; i++) if (b[i].checked) return true;
+      return false;
+    }
+    function sync(value) {
+      for (var i = 0, b = boxes(); i < b.length; i++) b[i].checked = value;
+      try { sessionStorage.setItem(KEY, value ? '1' : ''); } catch (e) {}
+    }
+    document.addEventListener('change', function (e) {
+      if (e.target && e.target.classList && e.target.classList.contains('js-subscribe-this-order')) sync(e.target.checked);
+    });
+    try { if (sessionStorage.getItem(KEY) === '1') sync(true); } catch (e) {}
+
+    function post(cart) {
+      var form = document.createElement('form');
+      form.method = 'POST';
+      form.action = APP_URL.replace(/\/+$/, '') + '/shopify/subscribe';
+      var fields = {
+        shop: (window.Shopify && window.Shopify.shop) || '',
+        currency: cart.currency || '',
+        lines: JSON.stringify((cart.items || []).map(function (i) {
+          return { variantId: i.variant_id, quantity: i.quantity, price: i.price, title: i.title };
+        }))
+      };
+      Object.keys(fields).forEach(function (k) {
+        var input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = k;
+        input.value = fields[k];
+        form.appendChild(input);
+      });
+      document.body.appendChild(form);
+      form.submit();
+    }
+
+    // Capture phase: runs before the theme's own checkout handlers.
+    document.addEventListener('submit', function (e) {
+      var submitter = e.submitter;
+      var isCheckout = submitter ? submitter.name === 'checkout' : /\/(cart|checkout)/.test(e.target.action || '');
+      if (!isCheckout || !checked()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (submitter) submitter.disabled = true;
+      fetch((window.Shopify && window.Shopify.routes && window.Shopify.routes.root || '/') + 'cart.js', { headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(post)
+        .catch(function () {
+          if (submitter) submitter.disabled = false;
+          alert('Sorry, the subscription checkout is not available now. Please try again.');
+        });
+    }, true);
+  })();
+</script>

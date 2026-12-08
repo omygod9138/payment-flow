@@ -52,7 +52,8 @@ export const DEMO_PAGE = String.raw`<!DOCTYPE html>
 <body>
 <header>
   <h1>ECPay recurring billing POC</h1>
-  <p>Shopify link → this subscribe page → choose a plan → pay on ECPay (全方位金流 信用卡定期定額). No Shopify order is created.</p>
+  <p>Plans: Shopify link → this page → choose a plan → pay on ECPay (全方位金流 信用卡定期定額).
+    Subscribe to this order: Shopify cart checkbox → shipping details → pay on ECPay → a paid Shopify order after each charge. <a href="/shopify-demo" style="color:#93c5fd">Open the demo cart</a></p>
 </header>
 <main>
   <div id="banner"></div>
@@ -144,9 +145,15 @@ function renderSubs() {
   if (!state.subscriptions.length) { el.innerHTML = 'No subscriptions yet. Choose a plan above.'; return; }
   var dev = state.devTools;
   var rows = state.subscriptions.map(function (s) {
-    var plan = state.plans.filter(function (p) { return p.id === s.planId; })[0] || {};
+    var plan = s.kind === 'order'
+      ? { name: 'Subscribe to this order (' + s.order.items.length + ' item(s))' }
+      : state.plans.filter(function (p) { return p.id === s.planId; })[0] || {};
     var acts = [];
-    if (s.status === 'pending') acts.push('<button data-act="pay" data-id="' + s.tradeNo + '">Pay on ECPay</button>');
+    if (s.status === 'pending') acts.push('<button data-act="pay" data-id="' + s.tradeNo + '" data-kind="' + (s.kind || 'plan') + '">Pay on ECPay</button>');
+    if (s.kind === 'order') {
+      acts.push('<a class="mono" href="/subscribe-order/' + s.tradeNo + '">customer page</a>');
+      if (s.charges.some(function (c) { return c.success && !c.shopifyOrderId; })) acts.push('<button data-act="shopify-sync" data-id="' + s.tradeNo + '">Retry Shopify orders</button>');
+    }
     acts.push('<button data-act="reconcile" data-id="' + s.tradeNo + '">Query ECPay</button>');
     if (['active', 'past_due'].indexOf(s.status) >= 0) acts.push('<button class="danger" data-act="cancel" data-id="' + s.tradeNo + '">Cancel</button>');
     if (dev) {
@@ -156,11 +163,12 @@ function renderSubs() {
       acts.push('<button data-act="sim" data-kind="period" data-ok="0" data-id="' + s.tradeNo + '">Simulate period ✗</button>');
     }
     var charges = s.charges.length
-      ? '<table><tr><th>Source</th><th>Result</th><th>Amount</th><th>gwsr</th><th>Process date</th><th>Simulated</th><th>Received</th></tr>' +
+      ? '<table><tr><th>Source</th><th>Result</th><th>Amount</th><th>gwsr</th><th>Process date</th><th>Simulated</th><th>Received</th><th>Shopify order</th></tr>' +
         s.charges.map(function (c) {
           return '<tr><td>' + esc(c.source) + '</td><td>' + (c.success ? '✅ ' : '❌ ') + esc(c.rtnCode) + ' ' + esc(c.rtnMsg) + '</td><td>' + twd(c.amount) +
             '</td><td class="mono">' + esc(c.gwsr || '') + '</td><td>' + esc(c.processDate || '') + '</td><td>' + (c.simulated ? 'yes' : 'no') +
-            '</td><td>' + esc(new Date(c.receivedAt).toLocaleString()) + '</td></tr>';
+            '</td><td>' + esc(new Date(c.receivedAt).toLocaleString()) + '</td><td>' +
+            (c.shopifyOrderName ? esc(c.shopifyOrderName) : c.shopifyError ? '❌ ' + esc(c.shopifyError) : (c.success && s.kind === 'order' ? 'pending' : '')) + '</td></tr>';
         }).join('') + '</table>'
       : '<span class="muted">No charges recorded.</span>';
     return '<tr><td class="mono">' + esc(s.tradeNo) + '<br><span class="muted">' + esc(s.email) + '</span></td>' +
@@ -232,7 +240,7 @@ document.getElementById('subs').addEventListener('click', function (ev) {
   if (!b) return;
   var id = b.getAttribute('data-id');
   var act = b.getAttribute('data-act');
-  if (act === 'pay') { location.href = '/checkout/' + id; return; }
+  if (act === 'pay') { location.href = (b.getAttribute('data-kind') === 'order' ? '/subscribe-order/' : '/checkout/') + id; return; }
   if (act === 'cancel' && !confirm('Cancel ' + id + ' at ECPay? This is permanent.')) return;
   b.disabled = true;
   var p;
@@ -242,6 +250,9 @@ document.getElementById('subs').addEventListener('click', function (ev) {
   });
   if (act === 'cancel') p = api('POST', '/api/subscriptions/' + id + '/cancel').then(function (r) {
     flash('Cancelled <code>' + esc(id) + '</code>: ' + esc(r.rtnCode + ' ' + r.rtnMsg), 'ok');
+  });
+  if (act === 'shopify-sync') p = api('POST', '/api/subscriptions/' + id + '/shopify-sync').then(function (r) {
+    flash('Shopify orders: ' + esc(r.map(function (x) { return x.order || ('error: ' + x.error); }).join(', ') || 'nothing to create'), 'ok');
   });
   if (act === 'sim') p = api('POST', '/api/dev/simulate', { tradeNo: id, kind: b.getAttribute('data-kind'), success: b.getAttribute('data-ok') === '1' }).then(function (r) {
     flash('Simulated ' + esc(b.getAttribute('data-kind')) + ' callback → HTTP ' + r.httpStatus + ' <code>' + esc(r.response) + '</code>', 'ok');

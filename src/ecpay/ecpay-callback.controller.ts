@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Header, HttpCode, Inject, Logger
 import type { Response } from 'express';
 import { BillingService } from '../billing/billing.service.js';
 import { STORE, Store } from '../billing/store.js';
+import { OrderSubscriptionService } from '../shopify/order-subscription.service.js';
 import { EcpayClient } from './ecpay.client.js';
 
 function asStrings(body: unknown): Record<string, string> {
@@ -23,19 +24,20 @@ export class EcpayCallbackController {
     private readonly ecpay: EcpayClient,
     private readonly billing: BillingService,
     @Inject(STORE) private readonly store: Store,
+    private readonly orders: OrderSubscriptionService,
   ) {}
 
   @Post('first')
   @HttpCode(200)
   @Header('Content-Type', 'text/plain')
-  first(@Body() raw: unknown): string {
+  first(@Body() raw: unknown): Promise<string> {
     return this.handle('first', asStrings(raw), (b) => this.billing.handleFirstResult(b));
   }
 
   @Post('period')
   @HttpCode(200)
   @Header('Content-Type', 'text/plain')
-  period(@Body() raw: unknown): string {
+  period(@Body() raw: unknown): Promise<string> {
     return this.handle('period', asStrings(raw), (b) => this.billing.handlePeriodResult(b));
   }
 
@@ -55,10 +57,12 @@ export class EcpayCallbackController {
       result: valid ? (body.RtnCode ?? '') : 'invalid',
       msg: body.RtnMsg ?? '',
     });
+    const sub = valid ? this.store.getSubscription(body.MerchantTradeNo ?? '') : undefined;
+    if (sub?.kind === 'order') return res.redirect(303, `/subscribe-order/${encodeURIComponent(sub.tradeNo)}?${params}`);
     res.redirect(303, `/?${params}`);
   }
 
-  private handle(route: string, body: Record<string, string>, fn: (b: Record<string, string>) => string): string {
+  private async handle(route: string, body: Record<string, string>, fn: (b: Record<string, string>) => string): Promise<string> {
     if (!this.ecpay.verify(body)) {
       this.store.logCallback({ at: new Date().toISOString(), route, outcome: 'rejected: invalid CheckMacValue', body });
       throw new BadRequestException('Invalid CheckMacValue');
@@ -66,6 +70,13 @@ export class EcpayCallbackController {
     const outcome = fn(body);
     this.logger.log(`${route} ${body.MerchantTradeNo}: ${outcome}`);
     this.store.logCallback({ at: new Date().toISOString(), route, outcome, body });
+    // "Subscribe to this order": a paid charge becomes a Shopify order. A Shopify error
+    // must not make ECPay resend the callback: the charge is saved and the order is retried later.
+    if (this.store.getSubscription(body.MerchantTradeNo ?? '')?.kind === 'order') {
+      await this.orders.syncShopifyOrders(body.MerchantTradeNo).catch((err: Error) =>
+        this.logger.error(`Shopify sync for ${body.MerchantTradeNo} failed: ${err.message}`),
+      );
+    }
     return '1|OK';
   }
 }

@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { EcpayClient, taipeiNow } from '../ecpay/ecpay.client.js';
 import { PLANS } from '../plans.js';
+import { OrderSubscriptionService } from '../shopify/order-subscription.service.js';
 import { BillingService } from './billing.service.js';
 import { STORE, Store } from './store.js';
 
@@ -14,6 +15,7 @@ export class ApiController {
     @Inject(STORE) private readonly store: Store,
     private readonly billing: BillingService,
     private readonly ecpay: EcpayClient,
+    private readonly orders: OrderSubscriptionService,
   ) {}
 
   @Get('state')
@@ -24,6 +26,7 @@ export class ApiController {
       appUrl: this.config.appUrl,
       callbacksReachable: !/localhost|127\.0\.0\.1|^http:\/\/\d/.test(this.config.appUrl),
       devTools: this.config.devTools,
+      shopify: { shop: this.config.shopify.shop, configured: Boolean(this.config.shopify.shop && this.config.shopify.adminToken) },
       plans: PLANS,
       subscriptions: this.store.listSubscriptions().map((s) => ({
         ...s,
@@ -42,8 +45,19 @@ export class ApiController {
 
   @Post('subscriptions/:tradeNo/reconcile')
   @HttpCode(200)
-  reconcile(@Param('tradeNo') tradeNo: string) {
-    return this.billing.reconcile(tradeNo);
+  async reconcile(@Param('tradeNo') tradeNo: string) {
+    const result = await this.billing.reconcile(tradeNo);
+    if (result.sub.kind !== 'order') return result;
+    const shopifyOrders = await this.orders.syncShopifyOrders(tradeNo);
+    return { ...result, shopifyOrders };
+  }
+
+  /** Retries Shopify orders for paid charges that have none. */
+  @Post('subscriptions/:tradeNo/shopify-sync')
+  @HttpCode(200)
+  shopifySync(@Param('tradeNo') tradeNo: string) {
+    this.orders.getOrderSub(tradeNo);
+    return this.orders.syncShopifyOrders(tradeNo);
   }
 
   @Post('subscriptions/:tradeNo/cancel')
