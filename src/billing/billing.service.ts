@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, Logger, NotFoundException } fr
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { EcpayClient, newTradeNo } from '../ecpay/ecpay.client.js';
 import { findPlan, validatePlan } from '../plans.js';
+import { ecpayItemName } from '../shopify/order-snapshot.js';
 import { STORE, Store, type Subscription } from './store.js';
 
 const ECPAY_MAX_FAILURES = 6;
@@ -46,6 +47,18 @@ export class BillingService {
   checkoutForm(tradeNo: string) {
     const sub = this.requireSub(tradeNo);
     if (sub.status !== 'pending') throw new BadRequestException(`Subscription is ${sub.status}, not pending`);
+    if (sub.kind === 'order') {
+      if (!sub.order?.shipping) throw new BadRequestException('Shipping details are missing');
+      return this.ecpay.buildCheckout(sub.tradeNo, {
+        id: 'order',
+        name: ecpayItemName(sub.order),
+        amount: sub.amount,
+        periodType: sub.periodType,
+        frequency: sub.frequency,
+        execTimes: sub.execTimes,
+        description: 'Subscribe to this order',
+      }, `/subscribe-order/${sub.tradeNo}`);
+    }
     const plan = findPlan(sub.planId);
     if (!plan) throw new BadRequestException('Plan no longer exists');
     return this.ecpay.buildCheckout(sub.tradeNo, plan);

@@ -6,6 +6,54 @@ Flow: Shopify link → our subscribe page → user selects a plan → user pays 
 
 > **Launch blocker:** Shopify Terms of Service section 4.5 and section 1.8. Get written permission from Shopify Support before launch. See the handoff document.
 
+## Subscribe to this order (Shopify cart checkbox)
+
+Spec change, 2026-12-08: the subscription repeats the customer's cart every month.
+
+Flow:
+
+1. The Shopify cart shows a **Subscribe to this order** checkbox (`shopify/theme/snippets/subscribe-this-order.liquid`).
+2. Box not checked: Shopify Checkout runs as usual.
+3. Box checked: the snippet reads `/cart.js` and posts the cart to `POST /shopify/subscribe`.
+4. The backend re-prices each variant with the Shopify Admin API and saves a `pending` subscription with locked prices.
+5. `/subscribe-order/:tradeNo` collects shipping details. Shopify Checkout does not run, so we must collect them.
+6. `/checkout/:tradeNo` posts the signed recurring order to ECPay. `TotalAmount` = `PeriodAmount` = items + `ORDER_SHIPPING_FEE`.
+7. After each successful charge (`ReturnURL`, `PeriodReturnURL` or reconciliation), the backend creates a paid Shopify order with `orderCreate` (gateway `ECPay recurring`). The store fulfils it as usual.
+
+Why not inside Shopify Checkout (checked 2026-12-08):
+
+- Shopify Subscriptions supports only Shopify Payments, PayPal Express, Authorize.net, Adyen and Stripe. Shopify Payments is not available in Taiwan.
+- The ECPay Shopify apps do one-time payments only. Payments extensions are for approved Partners only.
+
+> **Launch blocker:** this flow sells store items outside Shopify Checkout. Terms of Service 4.5 says "You agree to use Shopify Checkout for any sales associated with your online store." Get written permission from Shopify before launch.
+
+Rules:
+
+- Each charge is the same amount (an ECPay rule). A later price change in Shopify does not change an existing subscription.
+- A Shopify error never changes the `1|OK` reply to ECPay. The charge is saved. The daily job, **Query ECPay**, and `POST /api/subscriptions/:tradeNo/shopify-sync` retry the order.
+- One Shopify order per charge. A charge that has `shopifyOrderId` is skipped.
+- Cart discounts, Shopify shipping rates and Shopify taxes do not apply.
+
+Settings:
+
+| Variable | Use |
+|---|---|
+| `SHOPIFY_SHOP` | `xxx.myshopify.com`. Empty: demo mode (prices from the browser, fake order numbers). Demo mode is refused in production. |
+| `SHOPIFY_ADMIN_TOKEN` | Admin API token of a custom app with `read_products` and `write_orders`. |
+| `SHOPIFY_API_VERSION` | Default `2026-10`. |
+| `SHOPIFY_STOREFRONT_ORIGINS` | Comma-separated storefront origins allowed to post carts. Empty: any. |
+| `ORDER_SHIPPING_FEE` | Whole TWD added to each charge. Default `0`. |
+| `ORDER_PERIOD_TYPE` | `M` (default). `D` runs the 2nd charge the next day, for stage tests. |
+| `ORDER_EXEC_TIMES` | Default `999`. |
+
+Try it without a store: open http://localhost:3000/shopify-demo. It is a stand-in cart page that runs the real theme snippet.
+
+Install on a store: add the snippet file to the theme. Render it above the checkout button in the cart page and the cart drawer:
+
+```liquid
+{% render 'subscribe-this-order', app_url: 'https://YOUR-BACKEND.example.com' %}
+```
+
 ## Quick start
 
 Requirements: Node.js 22 or later.

@@ -60,7 +60,11 @@ export class EcpayClient {
   }
 
   /** Signed form fields for AioCheckOut/V5 with recurring settings. */
-  buildCheckout(tradeNo: string, plan: Plan): { action: string; fields: Record<string, string> } {
+  buildCheckout(
+    tradeNo: string,
+    plan: Plan,
+    backPath = `/?tradeNo=${tradeNo}`,
+  ): { action: string; fields: Record<string, string> } {
     const base = this.config.appUrl;
     const fields: Record<string, string> = {
       MerchantID: this.config.merchantId,
@@ -79,7 +83,7 @@ export class EcpayClient {
       ReturnURL: `${base}/ecpay/first`,
       PeriodReturnURL: `${base}/ecpay/period`,
       OrderResultURL: `${base}/ecpay/result`,
-      ClientBackURL: `${base}/?tradeNo=${tradeNo}`,
+      ClientBackURL: `${base}${backPath}`,
       NeedExtraPaidInfo: 'Y',
       CustomField1: plan.id,
     };

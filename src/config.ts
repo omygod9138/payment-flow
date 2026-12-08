@@ -1,3 +1,5 @@
+import type { PeriodType } from './plans.js';
+
 export type EcpayEnv = 'stage' | 'production';
 
 // Public test credentials from https://developers.ecpay.com.tw/64471/
@@ -34,6 +36,23 @@ export interface AppConfig {
   devTools: boolean;
   /** 0 turns the scheduled reconciliation off. */
   reconcileIntervalMs: number;
+  /** "Subscribe to this order" from the Shopify cart. */
+  shopify: {
+    /** xxx.myshopify.com. Empty: demo mode, no Admin API calls, prices come from the cart. */
+    shop: string;
+    /** Admin API access token with read_products and write_orders. */
+    adminToken: string;
+    apiVersion: string;
+    /** Storefront origin allowed to post carts to us, for example https://shop.example.com. */
+    storefrontOrigins: string[];
+  };
+  orderSubscription: {
+    /** Whole TWD added to each charge. Shopify Checkout does not run, so its shipping rates do not apply. */
+    shippingFee: number;
+    /** M (monthly, the spec). D is for stage tests: it runs the 2nd charge the next day. */
+    periodType: PeriodType;
+    execTimes: number;
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -56,6 +75,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     dataFile: env.DATA_FILE ?? 'data/db.json',
     devTools: ecpayEnv !== 'production' && env.DEV_TOOLS !== '0',
     reconcileIntervalMs: Number(env.RECONCILE_INTERVAL_MS ?? 24 * 60 * 60 * 1000),
+    shopify: {
+      shop: (env.SHOPIFY_SHOP ?? '').replace(/^https?:\/\//, '').replace(/\/+$/, ''),
+      adminToken: env.SHOPIFY_ADMIN_TOKEN ?? '',
+      apiVersion: env.SHOPIFY_API_VERSION ?? '2026-10',
+      storefrontOrigins: (env.SHOPIFY_STOREFRONT_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    },
+    orderSubscription: {
+      shippingFee: Number(env.ORDER_SHIPPING_FEE ?? 0),
+      periodType: env.ORDER_PERIOD_TYPE === 'D' ? 'D' : 'M',
+      execTimes: Number(env.ORDER_EXEC_TIMES ?? 999),
+    },
   };
 }
 
