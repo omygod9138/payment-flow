@@ -92,6 +92,11 @@ The ECPay stage vendor dashboard (`stagetest3` / `test1234`, from https://develo
 npm test
 ```
 
+Checked on ECPay's stage server on 2026-12-08:
+
+- A signed order from this app opens ECPay's payment page with "每 1 日扣 1 次。每次扣款金額:30元".
+- `QueryCreditCardPeriodInfo` answers with a JSON body but a `text/html` content type. An unpaid order returns `RtnCode` `10200047`.
+
 The tests cover the signature (against ECPay's published example), plan rules, the checkout form, both callbacks, idempotency, failure handling, reconciliation, cancel, and production safety checks. ECPay API calls are mocked in tests.
 
 ## POC limits

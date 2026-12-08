@@ -236,3 +236,22 @@ test('parses both JSON and query-string ECPay responses', () => {
   assert.deepEqual(parseEcpayResponse('RtnCode=1&RtnMsg=OK'), { RtnCode: '1', RtnMsg: 'OK' });
   assert.deepEqual(parseEcpayResponse('{"RtnCode":1}'), { RtnCode: 1 });
 });
+
+test('reconcile keeps an unpaid order pending (real stage response for an unpaid order)', async () => {
+  const tradeNo = await newSub();
+  const realFetch = globalThis.fetch;
+  // Captured from payment-stage.ecpay.com.tw on 2026-12-08: JSON body, text/html content type.
+  const body = '{"ExecStatus":null,"MerchantID":"0","MerchantTradeNo":null,"TradeNo":null,"RtnCode":10200047,"PeriodType":null,"Frequency":0,"ExecTimes":0,"PeriodAmount":0,"amount":0,"gwsr":0,"process_date":null,"auth_code":null,"card4no":null,"card6no":null,"TotalSuccessTimes":0,"TotalSuccessAmount":0,"ExecLog":null}';
+  globalThis.fetch = (async (url: any, init?: any) =>
+    String(url).includes('QueryCreditCardPeriodInfo')
+      ? new Response(body, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+      : realFetch(url, init)) as typeof fetch;
+  try {
+    const r = await json('POST', `/api/subscriptions/${tradeNo}/reconcile`);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.sub.status, 'pending');
+    assert.equal(r.data.info.rtnCode, '10200047');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
